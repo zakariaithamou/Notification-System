@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { pageSize } from "@/lib/notificationHistory";
 import Notification from "@/db/models/Notification";
 import Department from "@/db/models/Department";
 import Template from "@/db/models/Template";
@@ -189,6 +190,54 @@ export async function processAndSendEmail(
 
   return { success: false, error: emailResult.error };
 }
+
+interface HistoryOptions {
+  q: string;
+  channel: string | null;
+  status: string | null;
+  days: number;
+  page: number;
+}
+
+export const getNotificationHistoryService = async (
+  departmentId: string,
+  { q, channel, status, days, page: requestedPage }: HistoryOptions,
+) => {
+  const filter: Record<string, unknown> = {
+    departmentId: new mongoose.Types.ObjectId(departmentId),
+  };
+  if (channel) filter.channel = channel;
+  if (status) filter.status = status;
+  if (days)
+    filter.createdAt = { $gte: new Date(Date.now() - days * 86400000) };
+  if (q) {
+    const search = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [
+      { renderedSubject: search },
+      { "recipients.address": search },
+    ];
+  }
+  const total = await Notification.countDocuments(filter);
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
+  const items = total
+    ? await Notification.aggregate([
+        { $match: filter },
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: (page - 1) * pageSize },
+        { $limit: pageSize },
+        {
+          $project: {
+            renderedSubject: 1,
+            channel: 1,
+            status: 1,
+            createdAt: 1,
+            recipientCount: { $size: { $ifNull: ["$recipients", []] } },
+          },
+        },
+      ])
+    : [];
+  return { total, page, items };
+};
 
 interface MetricsOptions {
   days?: number;

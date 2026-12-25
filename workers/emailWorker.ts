@@ -52,22 +52,20 @@ async function startWorker() {
 
     console.log(`\nProcessing notification from queue: ${notificationId}`);
     try {
-      const notification = await Notification.findById(notificationId);
-
-      // 1. Check if it exists and is pending
-      if (!notification || notification.status !== "pending") {
-        console.log(
-          `Notification ${notificationId} not found or not pending. Skipping.`,
-        );
+      // Only one consumer can claim a pending message, even after republishing.
+      const notification = await Notification.findOneAndUpdate(
+        { _id: notificationId, status: "pending" },
+        {
+          $set: { status: "sending" },
+          $inc: { attempts: 1 },
+          $unset: { dispatchLeaseUntil: 1 },
+        },
+        { new: true },
+      );
+      if (!notification) {
         channel.ack(msg);
         return;
       }
-
-      // 2. Update status to sending
-      await Notification.findByIdAndUpdate(notificationId, {
-        $set: { status: "sending" },
-        $inc: { attempts: 1 },
-      });
 
       // --- 3.Fetch all student details in ONE database call ---
       const emailAddresses = notification.recipients.map(

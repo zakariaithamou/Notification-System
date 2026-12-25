@@ -8,6 +8,7 @@ export type NotificationChannel = "email" | "sms" | "push" | "whatsapp";
 //Lifecycle status of a notification.
 
 export type NotificationStatus =
+  | "scheduled"
   | "pending"
   | "sending"
   | "sent"
@@ -44,6 +45,8 @@ export interface INotification extends Document {
   nextRetryAt?: Date;
   lastError?: string;
 
+  scheduledAt?: Date | null;
+  dispatchLeaseUntil?: Date;
   sentAt?: Date;
   providerId?: {
     id: string;
@@ -148,12 +151,15 @@ const NotificationSchema = new Schema<INotification>(
       },
     ],
 
+    scheduledAt: { type: Date, default: null },
+    dispatchLeaseUntil: Date,
     sentAt: { type: Date },
 
     status: {
       type: String,
       enum: {
         values: [
+          "scheduled",
           "pending",
           "sending",
           "sent",
@@ -210,6 +216,8 @@ NotificationSchema.pre("validate", function (this: INotification) {
 
 // Helpful compound index for retry-queue style queries.
 NotificationSchema.index({ status: 1, nextRetryAt: 1 });
+NotificationSchema.index({ status: 1, scheduledAt: 1 });
+NotificationSchema.index({ dispatchLeaseUntil: 1 }, { sparse: true });
 NotificationSchema.index({ departmentId: 1, createdAt: -1 });
 
 const Notification: Model<INotification> =

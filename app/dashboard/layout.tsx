@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  CalendarClock,
   History,
   Home,
   FileText,
@@ -33,6 +34,7 @@ export default function DashboardLayout({
     { name: "Overview", href: "/dashboard", icon: Home },
     { name: "Templates", href: "/dashboard/templates", icon: FileText },
     { name: "History", href: "/dashboard/history", icon: History },
+    { name: "Scheduled", href: "/dashboard/scheduled", icon: CalendarClock },
     { name: "Metrics", href: "/dashboard/metrics", icon: ChartNoAxesCombined },
   ];
   return (

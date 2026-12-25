@@ -63,7 +63,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: "Notification request queued successfully.",
+        message:
+          newNotification.status === "scheduled"
+            ? "Notification scheduled successfully."
+            : "Notification queued successfully.",
         data: newNotification,
       },
       { status: 201 },

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Rocket, Send } from "lucide-react";
+import { CalendarClock, Rocket, Send } from "lucide-react";
+import { DeliveryTime, scheduledInstant } from "./DeliveryTime";
 import { MessagePreview, fillVariables } from "./MessagePreview";
 
 // Interface based on your Mongoose Schema
@@ -53,6 +54,7 @@ export default function SendNotificationPage() {
 
   // UI State
   const [loading, setLoading] = useState(true);
+  const [scheduleLater, setScheduleLater] = useState(false);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState({ text: "", type: "" });
 
@@ -177,7 +179,7 @@ export default function SendNotificationPage() {
       return newData;
     });
   };
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSending(true);
     setMessage({ text: "", type: "" });
@@ -186,6 +188,26 @@ export default function SendNotificationPage() {
     if (!template) {
       setSending(false);
       return;
+    }
+
+    let scheduledAt: string | undefined;
+    if (scheduleLater) {
+      const form = new FormData(e.currentTarget);
+      try {
+        scheduledAt = scheduledInstant(
+          String(form.get("scheduleDate")),
+          String(form.get("scheduleTime")),
+          String(form.get("scheduleZone")),
+        );
+      } catch (error) {
+        setMessage({
+          text:
+            error instanceof Error ? error.message : "Invalid delivery time.",
+          type: "error",
+        });
+        setSending(false);
+        return;
+      }
     }
 
     // We will collect all requests in this array to send them all at the exact same time
@@ -216,6 +238,7 @@ export default function SendNotificationPage() {
         const finalBody = fillVariables(template.body, rec.variables);
 
         const payload = {
+          scheduledAt,
           templateId: template._id,
           channel: template.channel,
           recipients: [{ address: rec.email.trim() }],
@@ -270,6 +293,7 @@ export default function SendNotificationPage() {
         const finalBody = fillVariables(template.body, variables);
 
         const payload = {
+          scheduledAt,
           templateId: template._id,
           channel: template.channel,
           recipients: validRecipientArray,
@@ -317,7 +341,9 @@ export default function SendNotificationPage() {
       }
 
       setMessage({
-        text: `Success! ${responses.length} Notification(s) safely queued for delivery.`,
+        text: scheduledAt
+          ? "Notification scheduled successfully. View it in Scheduled."
+          : "Notification queued successfully.",
         type: "success",
       });
 
@@ -325,6 +351,7 @@ export default function SendNotificationPage() {
       setRecipientCount(1);
       setSingleRecipients([{ email: "", variables: {} }]);
       setVariables({});
+      setScheduleLater(false);
       setSelectedTemplateId("");
 
       if (mode === "diffusion") {
@@ -354,6 +381,9 @@ export default function SendNotificationPage() {
   }
 
   const requiredVars = getRequiredVariables();
+  const selectedTemplate = filteredTemplates.find(
+    (t) => t._id === selectedTemplateId,
+  );
 
   return (
     <div className="max-w-6xl mx-auto bg-white p-4 sm:p-8 rounded-xl shadow-sm border border-gray-200">
@@ -381,6 +411,7 @@ export default function SendNotificationPage() {
               value={mode}
               onChange={(e) => {
                 setMode(e.target.value as "single" | "diffusion");
+                setScheduleLater(false);
                 setSelectedTemplateId(""); // Reset template when mode changes
               }}
               className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none"
@@ -403,6 +434,7 @@ export default function SendNotificationPage() {
                 required
                 value={selectedTemplateId}
                 onChange={(e) => {
+                  setScheduleLater(false);
                   setSelectedTemplateId(e.target.value);
                   setVariables({});
                 }}
@@ -625,12 +657,20 @@ export default function SendNotificationPage() {
           )}
         </div>
         <MessagePreview
-          key={selectedTemplateId}
-          template={filteredTemplates.find((t) => t._id === selectedTemplateId)}
+          key={`preview-${selectedTemplateId}`}
+          template={selectedTemplate}
           department={department?.name}
           recipients={singleRecipients}
           variables={variables}
         />
+        {selectedTemplate?.channel === "email" && (
+          <DeliveryTime
+            key={`delivery-${selectedTemplateId}`}
+            later={scheduleLater}
+            onChange={setScheduleLater}
+            disabled={sending}
+          />
+        )}
         {/* Submit Button */}
         <div className="pt-4 border-t border-gray-100">
           <button
@@ -638,8 +678,18 @@ export default function SendNotificationPage() {
             disabled={sending || !selectedTemplateId}
             className="w-full flex items-center justify-center gap-2 py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Send size={18} aria-hidden="true" />
-            {sending ? "Sending..." : "Send notification"}
+            {scheduleLater ? (
+              <CalendarClock size={18} aria-hidden="true" />
+            ) : (
+              <Send size={18} aria-hidden="true" />
+            )}
+            {scheduleLater
+              ? sending
+                ? "Scheduling..."
+                : "Schedule notification"
+              : sending
+                ? "Sending..."
+                : "Send notification"}
           </button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 "use client";
+import { button, secondaryButton } from "@/app/admin/buttons";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -117,7 +118,10 @@ export default function CreateDepartmentPage() {
           contactEmail,
           allowedChannels,
           programType,
-          filieres,
+          filieres:
+            programType === "licence_master"
+              ? { ...filieres, ingenieur: [] }
+              : { ...filieres, licence: [], master: [] },
         }),
       });
 
@@ -187,7 +191,7 @@ export default function CreateDepartmentPage() {
 
           <button
             onClick={() => router.push("/admin/departments")}
-            className="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors w-full"
+            className={button + " w-full"}
           >
             I have copied both credentials
           </button>
@@ -211,11 +215,12 @@ export default function CreateDepartmentPage() {
       </div>
 
       {/* Input Row */}
-      <div className="flex gap-2 mb-4">
+      <div className="flex flex-wrap gap-2 mb-4">
         <input
           type="text"
           placeholder="Filière Name (e.g., Génie Informatique)"
-          className="flex-1 border border-gray-300 rounded-md p-2 text-sm focus:outline-none focus:ring-1 focus:ring-black"
+          aria-label={title + " track name"}
+          className="min-w-0 flex-1 border border-gray-300 rounded-md p-2 text-sm focus:outline-none focus:ring-1 focus:ring-black"
           value={filiereInputs[cycle].name}
           onChange={(e) =>
             setFiliereInputs({
@@ -226,6 +231,7 @@ export default function CreateDepartmentPage() {
         />
         <input
           type="text"
+          aria-label={title + " track code"}
           placeholder="Code (e.g., GI)"
           className="w-24 border border-gray-300 rounded-md p-2 text-sm uppercase focus:outline-none focus:ring-1 focus:ring-black"
           value={filiereInputs[cycle].code}
@@ -239,7 +245,7 @@ export default function CreateDepartmentPage() {
         <button
           type="button"
           onClick={() => handleAddFiliere(cycle)}
-          className="bg-black text-white px-4 py-2 rounded-md text-sm hover:bg-gray-800"
+          className={secondaryButton}
         >
           Add
         </button>
@@ -275,7 +281,7 @@ export default function CreateDepartmentPage() {
 
   // PHASE 1: The Creation Form
   return (
-    <div className="p-8 max-w-6xl mx-auto">
+    <div className="max-w-3xl mx-auto">
       <div className="mb-6">
         <Link
           href="/admin/departments"
@@ -285,9 +291,7 @@ export default function CreateDepartmentPage() {
         </Link>
       </div>
 
-      <h1 className="text-2xl text-center font-bold mb-6">
-        Create New Department
-      </h1>
+      <h1 className="text-2xl font-bold mb-6">Create New Department</h1>
 
       {error && (
         <div className="bg-red-50 text-red-600 p-4 rounded-md mb-6 border border-red-200">
@@ -297,7 +301,7 @@ export default function CreateDepartmentPage() {
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 bg-white p-6 rounded-lg border border-gray-200 shadow-sm"
+        className="space-y-6 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm"
       >
         {/* Name Field */}
         <div>
@@ -306,7 +310,9 @@ export default function CreateDepartmentPage() {
           </label>
           <input
             type="text"
+            aria-label="Department name"
             required
+            maxLength={120}
             minLength={2}
             className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:ring-2 focus:ring-black"
             placeholder="e.g., École Polytechnique"
@@ -322,6 +328,7 @@ export default function CreateDepartmentPage() {
           </label>
           <input
             type="email"
+            aria-label="Contact email"
             required
             className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:ring-2 focus:ring-black"
             placeholder="alerts@universiapolis.ma"
@@ -420,14 +427,14 @@ export default function CreateDepartmentPage() {
           <button
             type="button"
             onClick={() => router.push("/admin/departments")}
-            className="w-1/2 bg-gray-100 text-gray-700 py-2 rounded-md hover:bg-gray-200 transition-colors font-medium"
+            className={secondaryButton + " w-1/2"}
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={isLoading}
-            className="w-1/2 bg-black text-white py-2 rounded-md hover:bg-gray-800 disabled:bg-gray-400 transition-colors font-medium shadow-sm"
+            className={button + " w-1/2"}
           >
             {isLoading ? "Creating..." : "Create Department"}
           </button>

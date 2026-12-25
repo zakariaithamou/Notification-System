@@ -1,156 +1,181 @@
-import mongoose from "mongoose";
+import { z } from "zod";
+import { randomBytes } from "node:crypto";
 import Department from "@/db/models/Department";
 import { generateApiKey } from "@/utils/crypto";
 import { hashPassword } from "@/utils/password";
-
-export const createDepartmentService = async (data: unknown) => {
-  const {
-    name,
-    contactEmail,
-    allowedChannels,
-    programType,
-    filieres,
-    plainTextPassword,
-    passwordExpiresAt,
-  } = data as {
-    name: string;
-    contactEmail: string;
-    allowedChannels: ("email" | "sms" | "push" | "whatsapp")[];
-    programType: "licence_master" | "prepa_ingenieur";
-    plainTextPassword: string;
-    passwordExpiresAt: Date;
-    filieres?: {
-      licence: { name: string; code: string }[];
-      master: { name: string; code: string }[];
-      ingenieur: { name: string; code: string }[];
+import { audited } from "./audit.service";
+import dbConnect from "@/lib/dbConnect";
+import { pageSize } from "@/lib/notificationHistory";
+const fields =
+  "name contactEmail active allowedChannels createdAt updatedAt programType filieres apiKeyRevoked";
+const channel = z.enum(["email", "sms", "push", "whatsapp"]);
+const profile = z.object({
+  contactEmail: z.email().toLowerCase(),
+  allowedChannels: z.array(channel).min(1).max(4),
+});
+const tracks = z
+  .array(
+    z.object({
+      name: z.string().trim().min(1),
+      code: z.string().trim().min(1),
+    }),
+  )
+  .default([]);
+const create = profile.extend({
+  name: z.string().trim().min(2).max(120),
+  programType: z.enum(["licence_master", "prepa_ingenieur"]),
+  filieres: z
+    .object({ licence: tracks, master: tracks, ingenieur: tracks })
+    .optional(),
+});
+const update = profile.extend({ active: z.boolean() }).partial().strict();
+export const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
+export const listing = z.object({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  q: z.string().trim().max(100).default(""),
+  active: z.enum(["true", "false", ""]).default(""),
+  channel: z.union([channel, z.literal("")]).default(""),
+});
+function temporary() {
+  return randomBytes(16).toString("base64url");
+}
+function expires() {
+  return new Date(Date.now() + 86400000);
+}
+export async function createDepartmentService(input: unknown, actor: string) {
+  const body = create.parse(input);
+  return audited(actor, "Create department", body.name, async () => {
+    if (
+      await Department.exists({ name: body.name }).collation({
+        locale: "en",
+        strength: 2,
+      })
+    )
+      throw new Error("DUPLICATE_ERROR: Department name already exists.");
+    const temporaryPassword = temporary();
+    const { rawKey, keyHash } = generateApiKey();
+    const dept = await Department.create({
+      ...body,
+      apiKeyHash: keyHash,
+      passwordHash: await hashPassword(temporaryPassword),
+      passwordExpiresAt: expires(),
+    });
+    return {
+      id: dept.id,
+      ...body,
+      active: dept.active,
+      createdAt: dept.createdAt,
+      apiKey: rawKey,
+      temporaryPassword,
     };
+  });
+}
+export async function getAllDepartmentsService(input: unknown) {
+  const { page, q, active, channel } = listing.parse(input);
+  await dbConnect();
+  const match = new RegExp(q.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&"), "i");
+  const filter = {
+    ...(q && { $or: [{ name: match }, { contactEmail: match }] }),
+    ...(active && { active: active === "true" }),
+    ...(channel && { allowedChannels: channel }),
   };
-
-  // 1. Validation
-  if (!name || typeof name !== "string" || name.trim().length < 2) {
-    throw new Error(
-      "VALIDATION_ERROR: Department name is required (min 2 characters)",
-    );
-  }
-  //  Validate programType
-  if (
-    !programType ||
-    !["licence_master", "prepa_ingenieur"].includes(programType)
-  ) {
-    throw new Error(
-      "VALIDATION_ERROR: A valid Programme Structure (programType) is required.",
-    );
-  }
-
-  const trimmedName = name.trim();
-
-  // 2. Check for Duplicates
-  const existingDept = await Department.findOne({
-    name: { $regex: new RegExp(`^${trimmedName}$`, "i") },
-  });
-
-  if (existingDept) {
-    throw new Error(
-      "DUPLICATE_ERROR: A department with this name already exists.",
-    );
-  }
-
-  const hashedPassword = await hashPassword(plainTextPassword);
-  // 3. Generate API Key
-  const { rawKey, keyHash } = generateApiKey();
-
-  // 4. Save to MongoDB
-  const newDepartment = await Department.create({
-    name: trimmedName,
-    apiKeyHash: keyHash,
-    contactEmail: contactEmail || "",
-    passwordHash: hashedPassword,
-    passwordExpiresAt: passwordExpiresAt,
-    allowedChannels: allowedChannels || ["email"],
-    programType,
-    filieres: filieres || { licence: [], master: [], ingenieur: [] },
-    active: true,
-  });
-
-  // Return both the department data and the rawKey so the route can send it to the client
-  return { newDepartment, rawKey };
-};
-
-export const getAllDepartmentsService = async () => {
-  // .select('-apiKeyHash') ensures we don't accidentally send sensitive hashes to the client
-  // .sort({ createdAt: -1 }) puts the newest departments at the top of the list
-  const departments = await Department.find({})
-    .select("-apiKeyHash")
-    .sort({ createdAt: -1 })
-    .lean();
-
-  return departments;
-};
-
-export const getDepartmentByIdService = async (
+  const [items, total] = await Promise.all([
+    Department.find(filter)
+      .select("name contactEmail active allowedChannels createdAt")
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
+      .lean(),
+    Department.countDocuments(filter),
+  ]);
+  return { items, total, page, pageSize };
+}
+export async function getDepartmentByIdService(id: string) {
+  idSchema.parse(id);
+  await dbConnect();
+  const dept = await Department.findById(id).select(fields).lean();
+  if (!dept) throw new Error("NOT_FOUND_ERROR: Department not found");
+  return dept;
+}
+export async function updateDepartmentService(
   id: string,
-  authenticatedDeptId: string,
-) => {
-  // 1. Check if the ID is a valid MongoDB ObjectId format
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    throw new Error("VALIDATION_ERROR: Invalid department ID format.");
-  }
-
-  // 2. BOLA SECURITY PATCH: Guarantee strict data isolation
-  // We check if the ID requested in the URL matches the ID of the authenticated key
-  if (id !== authenticatedDeptId) {
-    throw new Error(
-      "FORBIDDEN_ERROR: Access denied. You can only view your own department profile.",
-    );
-  }
-
-  // 3. Search for the department using the authenticated ID
-  const department = await Department.findOne({
-    _id: authenticatedDeptId,
-  }).select("-apiKeyHash -password -otpCode -otpExpiry -trustedDevices");
-
-  // 4. Throw a 404 error if it doesn't exist
-  if (!department) {
-    throw new Error("NOT_FOUND_ERROR: Department not found.");
-  }
-
-  return department;
-};
-
-export const updateDepartmentService = async (
-  id: string,
-  updates: Partial<{
-    contactEmail: string;
-    allowedChannels: ("email" | "sms" | "push" | "whatsapp")[];
-    active: boolean;
-  }>,
-) => {
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    throw new Error("VALIDATION_ERROR: Invalid department ID format.");
-  }
-
-  // name and _id can not be changed
-  const allowedFields = ["contactEmail", "allowedChannels", "active"] as const;
-
-  const safeUpdates: Record<string, unknown> = {};
-  for (const field of allowedFields) {
-    if (updates[field] !== undefined) {
-      safeUpdates[field] = updates[field];
-    }
-  }
-
-  if (Object.keys(safeUpdates).length === 0) {
-    throw new Error("VALIDATION_ERROR: No valid fields provided to update.");
-  }
-
-  const department = await Department.findByIdAndUpdate(id, safeUpdates, {
-    new: true,
-    runValidators: true,
-  });
-
-  if (!department) {
-    throw new Error("NOT_FOUND_ERROR: Department not found.");
-  }
-
-  return department;
-};
+  input: unknown,
+  actor: string,
+) {
+  idSchema.parse(id);
+  const changes = update.parse(input);
+  if (!Object.keys(changes).length)
+    throw new Error("VALIDATION_ERROR: No changes");
+  return audited(
+    actor,
+    "Edit " +
+      Object.keys(changes).join(", ") +
+      (changes.active === undefined
+        ? ""
+        : changes.active
+          ? " (enabled)"
+          : " (disabled)"),
+    id,
+    async () => {
+      const before = await getDepartmentByIdService(id);
+      const invalidate =
+        changes.active === false ||
+        (changes.contactEmail && changes.contactEmail !== before.contactEmail);
+      const dept = await Department.findOneAndUpdate(
+        { _id: id, contactEmail: before.contactEmail },
+        {
+          $set: changes,
+          ...(invalidate && {
+            $inc: { sessionVersion: 1 },
+            $unset: { trustedDevices: 1, otp: 1 },
+          }),
+        },
+        { new: true, runValidators: true },
+      )
+        .select(fields)
+        .lean();
+      if (!dept)
+        throw new Error(
+          "DUPLICATE_ERROR: Department changed. Reload this page.",
+        );
+      return dept;
+    },
+  );
+}
+export async function credentials(id: string, input: unknown, actor: string) {
+  idSchema.parse(id);
+  const action = z.enum(["rotate", "revoke", "reset"]).parse(input);
+  return audited(
+    actor,
+    action === "reset"
+      ? "Reset password"
+      : action === "rotate"
+        ? "Rotate key"
+        : "Revoke key",
+    id,
+    async () => {
+      const { rawKey, keyHash } = generateApiKey();
+      const password = temporary();
+      const changes =
+        action === "reset"
+          ? {
+              $set: {
+                passwordHash: await hashPassword(password),
+                passwordExpiresAt: expires(),
+              },
+              $unset: { trustedDevices: 1, otp: 1 },
+              $inc: { sessionVersion: 1 },
+            }
+          : {
+              $set: { apiKeyHash: keyHash, apiKeyRevoked: action === "revoke" },
+            };
+      const result = await Department.updateOne({ _id: id }, changes);
+      if (!result.matchedCount)
+        throw new Error("NOT_FOUND_ERROR: Department not found");
+      return {
+        secret:
+          action === "reset" ? password : action === "rotate" ? rawKey : null,
+      };
+    },
+  );
+}

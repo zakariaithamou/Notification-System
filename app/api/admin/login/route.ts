@@ -1,39 +1,26 @@
-// Admin login route
-import { NextRequest, NextResponse } from "next/server";
-import { handleErrorResponse } from "@/utils/apiResponse";
+import { adminLogin } from "@/services/audit.service";
 import { createAdminSession } from "@/lib/auth/session";
-
-export async function POST(req: NextRequest) {
+import { handleErrorResponse } from "@/utils/apiResponse";
+export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const { username, apiKey } = body;
-
-    const envUsername = process.env.ADMIN_USERNAME;
-    const envApiKey = process.env.ADMIN_API_KEY;
-
-    // Check if both match the .env file
-    if (
-      !username ||
-      !apiKey ||
-      username !== envUsername ||
-      apiKey !== envApiKey
-    ) {
-      return NextResponse.json(
-        { success: false, error: "Invalid Admin Credentials" },
+    const { username, apiKey } = await req.json();
+    const ok = await adminLogin(username, apiKey);
+    if (ok === "limited")
+      return Response.json(
+        {
+          success: false,
+          error: "Too many attempts. Try again in five minutes.",
+        },
+        { status: 429 },
+      );
+    if (!ok)
+      return Response.json(
+        { success: false, error: "Invalid credentials" },
         { status: 401 },
       );
-    }
     await createAdminSession();
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: "Admin logged in successfully",
-        data: { token: "admin_authorized" },
-      },
-      { status: 200 },
-    );
-  } catch (error: unknown) {
+    return Response.json({ success: true });
+  } catch (error) {
     return handleErrorResponse(error);
   }
 }

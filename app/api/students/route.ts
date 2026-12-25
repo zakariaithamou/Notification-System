@@ -1,3 +1,5 @@
+import { getSession } from "@/lib/auth/session";
+import { verifyApiKey } from "@/utils/verifyApiKey";
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/dbConnect";
 import Student from "@/db/models/Student";
@@ -7,18 +9,16 @@ import { handleErrorResponse } from "@/utils/apiResponse";
 export async function POST(req: NextRequest) {
   try {
     await dbConnect();
-
+    const session = await getSession();
+    const key = req.headers.get("x-api-key");
+    const departmentId =
+      session?.departmentId ||
+      (key ? String((await verifyApiKey(key))._id) : null);
+    if (!departmentId) throw new Error("UNAUTHORIZED: Sign in required");
     const body = await req.json();
-    const {
-      departmentId,
-      firstName,
-      lastName,
-      email,
-      phone,
-      annee,
-      cycle,
-      filiere,
-    } = body;
+    if (body.departmentId && body.departmentId !== departmentId)
+      throw new Error("UNAUTHORIZED: Department mismatch");
+    const { firstName, lastName, email, phone, annee, cycle, filiere } = body;
 
     // 1. Check if the department exists
     const department = await Department.findById(departmentId);

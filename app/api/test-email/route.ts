@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { NextResponse } from "next/server";
 // Adjust the import paths based on your folder structure
 import { processAndSendEmail } from "@/services/notification.service";
@@ -5,6 +6,11 @@ import mongoose from "mongoose";
 import dbConnect from "@/lib/dbConnect";
 
 export async function POST(req: Request) {
+  try {
+    await requireAdmin(req);
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     await dbConnect();
     const body = await req.json();
@@ -29,7 +35,7 @@ export async function POST(req: Request) {
     const payload = { to, subject, html };
 
     // Call our service layer
-    const result = await processAndSendEmail(notificationId, payload);
+    const result = await processAndSendEmail(notificationId, [payload]);
 
     if (!result.success) {
       return NextResponse.json(

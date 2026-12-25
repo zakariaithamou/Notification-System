@@ -1,7 +1,25 @@
 import { NextResponse } from "next/server";
 
 export function handleErrorResponse(error: unknown) {
-  console.error("API Error:", error);
+  if (
+    error instanceof SyntaxError ||
+    (error instanceof Error &&
+      ["ZodError", "ValidationError", "CastError"].includes(error.name))
+  )
+    return NextResponse.json(
+      { success: false, error: "Check the fields and try again." },
+      { status: 400 },
+    );
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    error.code === 11000
+  )
+    return NextResponse.json(
+      { success: false, error: "A record with these details already exists." },
+      { status: 409 },
+    );
 
   // 1. Safely extract the error message from the 'unknown' type
   let errorMessage = "An unexpected error occurred.";

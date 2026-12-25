@@ -1,3 +1,4 @@
+import { recordActivity } from "@/services/departmentActivity.service";
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/dbConnect";
 import Department from "@/db/models/Department";
@@ -14,28 +15,39 @@ export async function POST(req: NextRequest) {
     // 1. Extract credentials from the request body
     const { email, password } = await req.json();
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      !email ||
+      typeof password !== "string" ||
+      !password
+    ) {
       throw new Error("VALIDATION_ERROR: Email and password are required");
     }
 
     // 2. Find the department
     // 2. Find the department (pulling the hidden password AND trusted devices)
-    const department = await Department.findOne({ contactEmail: email }).select(
-      "+passwordHash +trustedDevices",
-    );
+    const department = await Department.findOne({
+      contactEmail: email,
+      active: true,
+    }).select("+passwordHash +trustedDevices");
 
     // Use the exact same error message for both wrong email and wrong password
     // so attackers cannot guess which emails exist in your system.
-    if (!department) {
+    if (
+      !department ||
+      (department.passwordExpiresAt &&
+        department.passwordExpiresAt <= new Date())
+    ) {
+      if (department)
+        await recordActivity(String(department._id), "login", false);
       throw new Error("UNAUTHORIZED: Invalid credentials");
     }
-    console.log("1. Email requested:", email);
-    console.log("2. Password typed:", `"${password}"`); // Quotes will reveal hidden spaces!
-    console.log("3. Hash from DB:", department.passwordHash);
 
     // 3. Compare the entered password with the hashed password in the DB
     const isMatch = await verifyPassword(password, department.passwordHash);
     if (!isMatch) {
+      if (department)
+        await recordActivity(String(department._id), "login", false);
       throw new Error("UNAUTHORIZED: Invalid credentials");
     }
 
@@ -61,10 +73,14 @@ export async function POST(req: NextRequest) {
           device.tokenHash === tokenHash && device.expiresAt > new Date(),
       );
 
-      if (isValidDevice) {
+      if (isValidDevice && !department.passwordExpiresAt) {
         // SUCCESS! Device recognized. Skip OTP and log them in instantly.
-        await createSession(department._id.toString());
+        await createSession(
+          department._id.toString(),
+          department.sessionVersion,
+        );
 
+        await recordActivity(String(department._id), "login");
         return NextResponse.json(
           {
             success: true,
@@ -77,7 +93,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 4. Generate a random 6-digit OTP code
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
 
     // 5. Set expiration to 10 minutes from exactly right now
     const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
@@ -85,11 +101,21 @@ export async function POST(req: NextRequest) {
     // 6. Save the code and expiry directly to the department document
 
     department.otp = {
-      codeHash: otpCode,
+      codeHash: crypto.createHash("sha256").update(otpCode).digest("hex"),
       expiresAt: otpExpiry,
       attempts: 0,
     };
-    await department.save();
+    const saved = await Department.updateOne(
+      {
+        _id: department._id,
+        active: true,
+        passwordHash: department.passwordHash,
+        contactEmail: department.contactEmail,
+      },
+      { $set: { otp: department.otp } },
+    );
+    if (!saved.matchedCount)
+      throw new Error("UNAUTHORIZED: Please sign in again");
 
     // 7. Send the email using the Resend utility you built
     await sendOtpEmail(department.contactEmail, otpCode);

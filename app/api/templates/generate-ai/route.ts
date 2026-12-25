@@ -1,8 +1,11 @@
+import { getSession } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 import { AIService } from "@/services/ai.service";
 
 export async function POST(req: Request) {
   try {
+    if (!(await getSession()))
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const body = await req.json();
 
     const { prompt, channel, departmentName, currentBody } = body;

@@ -30,13 +30,11 @@ export default function DepartmentsPage() {
   useEffect(() => {
     const fetchDepartments = async () => {
       try {
-        const adminToken = localStorage.getItem("admin_token");
-
         const res = await fetch("/api/departments", {
           method: "GET",
+          credentials: "include",
           headers: {
             "Content-Type": "application/json",
-            "x-api-key": adminToken || "",
           },
         });
 

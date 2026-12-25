@@ -380,6 +380,173 @@ erDiagram
 | Template → Notifications   | 1:N         | One template used for many notifications |
 | Student → Notifications    | 1:N         | One student receives many notifications  |
 
+### UML Class Diagram (Implemented Models)
+
+The diagram below reflects the Mongoose models currently implemented in `db/models`. A notification stores recipient addresses; it does not have a direct relationship to a `Student` document.
+
+```mermaid
+classDiagram
+    class Department {
+        +ObjectId _id
+        +String name
+        +String apiKeyHash
+        +String[] allowedChannels
+        +String contactEmail
+        +String passwordHash
+        +Date passwordExpiresAt
+        +Boolean active
+        +ProgramType programType
+        +Date createdAt
+    }
+
+    class Template {
+        +ObjectId _id
+        +String name
+        +NotificationChannel channel
+        +String subject
+        +String body
+        +TemplateType templateType
+        +ObjectId departmentId
+        +Date createdAt
+    }
+
+    class Notification {
+        +ObjectId _id
+        +ObjectId departmentId
+        +ObjectId templateId
+        +NotificationChannel channel
+        +Object variables
+        +String renderedSubject
+        +String renderedBody
+        +NotificationStatus status
+        +Number attempts
+        +Number maxAttempts
+        +Date nextRetryAt
+        +String lastError
+        +Date sentAt
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class NotificationRecipient {
+        +String address
+        +ObjectId userId
+    }
+
+    class ProviderDelivery {
+        +String id
+        +String email
+        +String status
+        +Date deliveredAt
+        +Date openedAt
+        +Date failedAt
+    }
+
+    class ProviderFailureDetails {
+        +String type
+        +String subType
+        +String message
+        +String[] suggestedActions
+    }
+
+    class Student {
+        +ObjectId _id
+        +ObjectId departmentId
+        +String firstName
+        +String lastName
+        +String email
+        +String phone
+        +Number annee
+        +String filiere
+        +StudentCycle cycle
+        +Date createdAt
+        +Date updatedAt
+    }
+
+    class FiliereGroups {
+        +IFiliere[] licence
+        +IFiliere[] master
+        +IFiliere[] ingenieur
+    }
+
+    class IFiliere {
+        +String name
+        +String code
+    }
+
+    class TrustedDevice {
+        +String tokenHash
+        +Date createdAt
+        +Date expiresAt
+        +String userAgent
+    }
+
+    class OTP {
+        +String codeHash
+        +Date expiresAt
+        +Number attempts
+    }
+
+    class NotificationChannel {
+        <<enumeration>>
+        email
+        sms
+        push
+        whatsapp
+    }
+
+    class NotificationStatus {
+        <<enumeration>>
+        pending
+        sending
+        sent
+        failed
+        retrying
+        cancelled
+        delivered
+        opened
+    }
+
+    class TemplateType {
+        <<enumeration>>
+        single
+        diffusion
+    }
+
+    class ProgramType {
+        <<enumeration>>
+        licence_master
+        prepa_ingenieur
+    }
+
+    class StudentCycle {
+        <<enumeration>>
+        preparatoire
+        ingenieur
+        licence
+        master
+    }
+
+    Department "1" --> "0..*" Template : departmentId
+    Department "1" --> "0..*" Notification : departmentId
+    Department "1" --> "0..*" Student : departmentId
+    Template "1" --> "0..*" Notification : templateId
+    Notification "1" *-- "1..*" NotificationRecipient : recipients
+    Notification "1" *-- "0..*" ProviderDelivery : providerId
+    ProviderDelivery "1" *-- "0..1" ProviderFailureDetails : failedDetails
+    Department "1" *-- "1" FiliereGroups : filieres
+    FiliereGroups "1" *-- "0..*" IFiliere : each program list
+    Department "1" *-- "0..*" TrustedDevice : trustedDevices
+    Department "1" *-- "1" OTP : otp
+
+    Template ..> NotificationChannel
+    Notification ..> NotificationChannel
+    Notification ..> NotificationStatus
+    Template ..> TemplateType
+    Department ..> ProgramType
+    Student ..> StudentCycle
+```
+
 ---
 
 ## 5.5 Provider Configuration

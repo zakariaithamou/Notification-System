@@ -6,7 +6,19 @@ import {
 } from "@/services/department.service";
 import { handleErrorResponse } from "@/utils/apiResponse";
 import { requireAuth } from "@/lib/auth/requireAuth";
+import { getAdminSession } from "@/lib/auth/session";
 import Department from "@/db/models/Department";
+
+async function hasAdminAccess(req: NextRequest) {
+  const adminSession = await getAdminSession();
+  const apiKey = req.headers.get("x-api-key");
+  const adminKey = process.env.ADMIN_API_KEY;
+
+  return (
+    adminSession?.role === "admin" ||
+    Boolean(apiKey && adminKey && apiKey === adminKey)
+  );
+}
 
 export async function GET(
   req: NextRequest,
@@ -15,15 +27,12 @@ export async function GET(
   try {
     await dbConnect();
 
-    const apiKey = req.headers.get("x-api-key");
-    const adminKey = process.env.ADMIN_API_KEY;
-    // 2. Await the params before extracting the ID
     const resolvedParams = await params;
     const departmentId = resolvedParams.id;
 
-    // Admin bypass
-    if (apiKey === adminKey) {
-      // 1. Bypass the BOLA check and go straight to the database
+    const isSelfRequest = departmentId === "me";
+
+    if (!isSelfRequest && (await hasAdminAccess(req))) {
       const department = await Department.findById(departmentId)
         .select("-apiKeyHash -password -otpCode -otpExpiry -trustedDevices")
         .lean();
@@ -41,9 +50,7 @@ export async function GET(
     }
 
     const sessionDeptId = await requireAuth();
-
-    // NEW: If the frontend asks for "me", automatically substitute the secure session ID!
-    const targetId = departmentId === "me" ? sessionDeptId : departmentId;
+    const targetId = isSelfRequest ? sessionDeptId : departmentId;
 
     const department = await getDepartmentByIdService(targetId, sessionDeptId);
     return NextResponse.json(
@@ -65,10 +72,7 @@ export async function PUT(
   try {
     await dbConnect();
 
-    const apiKey = req.headers.get("x-api-key");
-    const adminKey = process.env.ADMIN_API_KEY;
-
-    if (apiKey !== adminKey) {
+    if (!(await hasAdminAccess(req))) {
       return NextResponse.json(
         { success: false, error: "UNAUTHORIZED: Admin access required" },
         { status: 401 },

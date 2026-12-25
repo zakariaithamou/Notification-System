@@ -36,17 +36,11 @@ export default function DepartmentDetailsPage() {
   useEffect(() => {
     const fetchDepartmentDetails = async () => {
       try {
-        const adminToken = localStorage.getItem("admin_token");
-        if (!adminToken) {
-          router.push("/admin/login");
-          return;
-        }
-
         const res = await fetch(`/api/departments/${id}`, {
           method: "GET",
+          credentials: "include",
           headers: {
             "Content-Type": "application/json",
-            "x-api-key": adminToken,
           },
         });
 
@@ -94,17 +88,11 @@ export default function DepartmentDetailsPage() {
     setIsSaving(true);
 
     try {
-      const adminToken = localStorage.getItem("admin_token");
-      if (!adminToken) {
-        router.push("/admin/login");
-        return;
-      }
-
       const res = await fetch(`/api/departments/${id}`, {
         method: "PUT",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": adminToken,
         },
         body: JSON.stringify({ contactEmail, allowedChannels, active }),
       });

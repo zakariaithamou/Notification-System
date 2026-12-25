@@ -272,5 +272,3 @@
 | `X-RateLimit-Limit: number`      | Rate limit ceiling                    |
 | `X-RateLimit-Remaining: number`  | Remaining requests in window          |
 | `X-RateLimit-Reset: timestamp`   | Rate limit reset time                 |
-
-apikey--re_HCTBAEax_8RFkFQoEJuVWFmTSCagBpeDR

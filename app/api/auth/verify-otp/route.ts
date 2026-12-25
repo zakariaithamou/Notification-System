@@ -1,3 +1,4 @@
+import { recordActivity } from "@/services/departmentActivity.service";
 import { NextRequest, NextResponse } from "next/server";
 import dbConnect from "@/lib/dbConnect";
 import Department from "@/db/models/Department";
@@ -12,33 +13,51 @@ export async function POST(req: NextRequest) {
     // 1. Get the email and the 6-digit code the user typed in
     const { email, otpCode } = await req.json();
 
-    if (!email || !otpCode) {
+    if (typeof email !== "string" || !email || !otpCode) {
       throw new Error("VALIDATION_ERROR: Email and OTP code are required");
     }
 
     // 2. Find the department using contactEmail (and pull the trusted devices)
-    const department = await Department.findOne({ contactEmail: email }).select(
-      "+trustedDevices +passwordExpiresAt",
-    );
+    const department = await Department.findOne({
+      contactEmail: email,
+      active: true,
+    }).select("+trustedDevices +passwordExpiresAt");
 
-    if (!department) {
+    if (
+      !department ||
+      (department.passwordExpiresAt &&
+        department.passwordExpiresAt <= new Date())
+    ) {
+      if (department)
+        await recordActivity(String(department._id), "otp", false);
       throw new Error("NOT_FOUND_ERROR: Department not found");
     }
 
     // 3. Verify the OTP exists and hasn't expired
     if (!department.otp?.codeHash) {
+      await recordActivity(String(department._id), "otp", false);
       throw new Error("UNAUTHORIZED: No verification code requested");
     }
 
     if (department.otp.expiresAt && department.otp.expiresAt < new Date()) {
+      await recordActivity(String(department._id), "otp", false);
       throw new Error(
         "UNAUTHORIZED: Verification code has expired. Please log in again.",
       );
     }
 
     // 4. Check if the codes match
-    if (department.otp.codeHash !== otpCode) {
-      // Here you could also increment department.otp.attempts and save if you wanted
+    const expected = department.otp.codeHash;
+    if (
+      department.otp.attempts >= 5 ||
+      typeof otpCode !== "string" ||
+      crypto.createHash("sha256").update(otpCode).digest("hex") !== expected
+    ) {
+      await Department.updateOne(
+        { _id: department._id, "otp.codeHash": expected },
+        { $inc: { "otp.attempts": 1 } },
+      );
+      await recordActivity(String(department._id), "otp", false);
       throw new Error("UNAUTHORIZED: Invalid verification code");
     }
 
@@ -72,14 +91,32 @@ export async function POST(req: NextRequest) {
       userAgent: req.headers.get("user-agent") || "Unknown",
     });
 
-    await department.save();
+    const saved = await Department.updateOne(
+      {
+        _id: department._id,
+        active: true,
+        "otp.codeHash": expected,
+        "otp.attempts": { $lt: 5 },
+        "otp.expiresAt": { $gt: new Date() },
+      },
+      {
+        $unset: { otp: 1 },
+        $set: { trustedDevices: department.trustedDevices },
+      },
+    );
+    if (!saved.matchedCount) {
+      await recordActivity(String(department._id), "otp", false);
+      throw new Error("UNAUTHORIZED: Please sign in again");
+    }
 
     // 7. Issue the standard session cookie
-    await createSession(department._id.toString());
+    await createSession(department._id.toString(), department.sessionVersion);
 
     // Check if this is a first-time login (temporary password)
     const isFirstTimeLogin = !!department.passwordExpiresAt;
-    // 8. Return success
+    await recordActivity(String(department._id), "device");
+    if (!isFirstTimeLogin)
+      await recordActivity(String(department._id), "login");
     const response = NextResponse.json(
       {
         success: true,

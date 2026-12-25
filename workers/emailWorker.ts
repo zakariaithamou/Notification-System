@@ -1,3 +1,4 @@
+import Department from "@/db/models/Department";
 import amqp from "amqplib";
 
 import Notification from "@/db/models/Notification";
@@ -67,13 +68,35 @@ async function startWorker() {
         return;
       }
 
+      if (
+        !(await Department.exists({
+          _id: notification.departmentId,
+          active: true,
+          allowedChannels: notification.channel,
+        }))
+      ) {
+        await Notification.updateOne(
+          { _id: notificationId },
+          {
+            $set: {
+              status: "failed",
+              lastError: "Department or channel disabled",
+            },
+          },
+        );
+        channel.ack(msg);
+        return;
+      }
       // --- 3.Fetch all student details in ONE database call ---
       const emailAddresses = notification.recipients.map(
         (r: { address: string }) => r.address,
       );
 
       // Query your database for all students matching these emails
-      const students = await student.find({ email: { $in: emailAddresses } });
+      const students = await student.find({
+        departmentId: notification.departmentId,
+        email: { $in: emailAddresses },
+      });
 
       // Create a fast-lookup dictionary: { "ahmed@email.com": { firstname: "Ahmed", ... } }
       const studentMap: Record<string, Record<string, unknown>> = {};

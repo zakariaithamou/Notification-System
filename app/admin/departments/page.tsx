@@ -1,202 +1,113 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Building2, AlertCircle, Loader2 } from "lucide-react";
-import Department from "@/db/models/Department";
-
-interface IDepartmentClient {
-  _id: string;
-  name: string;
-  contactEmail: string;
-  allowedChannels: ("email" | "sms" | "push" | "whatsapp")[];
-  active: boolean;
-  createdAt: string;
-}
-
-interface DepartmentsResponse {
-  success: boolean;
-  data: IDepartmentClient[];
-  error?: string;
-}
-
-export default function DepartmentsPage() {
-  const [departments, setDepartments] = useState<IDepartmentClient[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-
-  console.log(departments);
-
-  useEffect(() => {
-    const fetchDepartments = async () => {
-      try {
-        const res = await fetch("/api/departments", {
-          method: "GET",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        });
-
-        const json = (await res.json()) as DepartmentsResponse;
-
-        if (!res.ok || !json.success) {
-          throw new Error(json.error || "Failed to fetch departments");
-        }
-
-        setDepartments(json.data);
-      } catch (err: unknown) {
-        if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setError("An unexpected error occurred");
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchDepartments();
-  }, []);
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3">
-        <div className="w-12 h-12 border-4 border-blue-100 border-t-blue-900 rounded-full animate-spin"></div>
-
-        <span className="text-sm text-gray-500">Loading...</span>
-      </div>
-    );
-  }
-
+import {
+  authorize,
+  Heading,
+  Invalid,
+  type Props,
+  table,
+  panel,
+  input,
+  button,
+  Pager,
+} from "../shared";
+import {
+  getAllDepartmentsService,
+  listing,
+} from "@/services/department.service";
+import { channels } from "@/lib/notificationHistory";
+export default async function Departments(props: Props) {
+  await authorize();
+  const parsed = listing.safeParse(await props.searchParams);
+  if (!parsed.success) return <Invalid />;
+  const f = parsed.data;
+  const { items, page, total } = await getAllDepartmentsService(f);
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      {/* Header section */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Building2 className="w-6 h-6 text-gray-500" />
-            Departments
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Manage all registered departments and their access.
-          </p>
-        </div>
-        <Link
-          href="/admin/departments/create"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          New Department
+    <>
+      <Heading
+        title="Departments"
+        subtitle="Manage access, channels and credentials."
+      >
+        <Link className={button} href="/admin/departments/create">
+          + New department
         </Link>
-      </div>
-
-      {/* Error State */}
-      {error && (
-        <div className="p-4 bg-red-50 border-l-4 border-red-500 rounded-r-md flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-          <p className="text-sm text-red-700">{error}</p>
-        </div>
-      )}
-
-      {/* Table Section */}
-      <div className="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
-        {isLoading ? (
-          <div className="flex justify-center items-center p-12">
-            <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-          </div>
-        ) : departments.length === 0 && !error ? (
-          <div className="text-center p-12">
-            <Building2 className="mx-auto h-12 w-12 text-gray-400" />
-            <h3 className="mt-2 text-sm font-semibold text-gray-900">
-              No departments
-            </h3>
-            <p className="mt-1 text-sm text-gray-500">
-              Get started by creating a new department.
-            </p>
-          </div>
-        ) : (
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th
-                  scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                >
-                  Name
-                </th>
-                <th
-                  scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                >
-                  Contact
-                </th>
-                <th
-                  scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                >
-                  Channels
-                </th>
-                <th
-                  scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                >
-                  Status
-                </th>
-                <th scope="col" className="relative px-6 py-3">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {departments.map((dept) => (
-                <tr
-                  key={dept._id}
-                  className="hover:bg-gray-50 transition-colors"
-                >
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                    {dept.name}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {dept.contactEmail}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    <div className="flex gap-1">
-                      {dept.allowedChannels.map((channel) => (
-                        <span
-                          key={channel}
-                          className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800 capitalize"
-                        >
-                          {channel}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span
-                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        dept.active
-                          ? "bg-green-100 text-green-800"
-                          : "bg-red-100 text-red-800"
-                      }`}
-                    >
-                      {dept.active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <Link
-                      href={`/admin/departments/${dept._id}`}
-                      className="inline-block bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors shadow-sm"
-                    >
-                      Manage
-                    </Link>
-                  </td>
-                </tr>
+      </Heading>
+      <form className="flex flex-wrap gap-3">
+        <input
+          name="q"
+          type="search"
+          className={input + " flex-1"}
+          aria-label="Search name or email"
+          defaultValue={f.q}
+          placeholder="Search name or email"
+          maxLength={100}
+        />
+        <select
+          className={input}
+          name="active"
+          aria-label="Access"
+          defaultValue={f.active}
+        >
+          <option value="">All departments</option>
+          <option value="true">Active</option>
+          <option value="false">Inactive</option>
+        </select>
+        <select
+          className={input}
+          name="channel"
+          aria-label="Channel"
+          defaultValue={f.channel}
+        >
+          <option value="">All channels</option>
+          {Object.entries(channels).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <button className={button}>Search</button>
+      </form>
+      <section className={panel + " overflow-x-auto"}>
+        <table className={table}>
+          <thead>
+            <tr>
+              {["Department", "Contact", "Channels", "Access", ""].map((k) => (
+                <th key={k}>{k}</th>
               ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((d) => (
+              <tr key={String(d._id)}>
+                <td className="font-semibold">{d.name}</td>
+                <td>{d.contactEmail}</td>
+                <td>{d.allowedChannels.join(" · ")}</td>
+                <td>
+                  <span
+                    className={
+                      "rounded-full px-3 py-1 text-xs " +
+                      (d.active
+                        ? "bg-emerald-50 text-emerald-800"
+                        : "bg-slate-100 text-slate-600")
+                    }
+                  >
+                    {d.active ? "Active" : "Inactive"}
+                  </span>
+                </td>
+                <td>
+                  <Link
+                    className="font-medium text-blue-800 hover:underline"
+                    href={"/admin/departments/" + d._id}
+                  >
+                    Manage →
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!items.length && <p className="py-6">No departments found.</p>}
+      </section>
+      <Pager page={page} total={total} params={f} />
+    </>
   );
 }

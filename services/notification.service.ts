@@ -1,3 +1,4 @@
+import { rate, range } from "@/lib/adminReport";
 import mongoose from "mongoose";
 import { z } from "zod";
 import { pageSize } from "@/lib/notificationHistory";
@@ -126,13 +127,13 @@ export const createNotificationService = async (
 
   // Verify referenced documents
   const existingDept = await Department.findById(departmentId);
-  if (!existingDept) {
-    throw new Error(
-      "NOT_FOUND_ERROR: The specified department does not exist.",
-    );
-  }
+  if (!existingDept?.active || !existingDept.allowedChannels.includes(channel))
+    throw new Error("UNAUTHORIZED: Channel unavailable");
 
-  const existingTemplate = await Template.findById(templateId);
+  const existingTemplate = await Template.findOne({
+    _id: templateId,
+    departmentId,
+  });
   if (!existingTemplate) {
     throw new Error("NOT_FOUND_ERROR: The specified template does not exist.");
   }
@@ -363,11 +364,9 @@ const STATUS_LIST = [
 type StatusCounts = Record<(typeof STATUS_LIST)[number], number>;
 type DayBucket = { date: string } & StatusCounts;
 
-const formatDayKey = (d: Date) =>
-  [d.getFullYear(), d.getMonth(), d.getDate()].join("-");
-const formatDayLabel = (d: Date) =>
-  d.toLocaleDateString("en-US", { month: "short", day: "2-digit" }); // "Aug 01"
-
+const dayKey = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Africa/Casablanca",
+});
 const createEmptyStatusCounts = (): StatusCounts =>
   STATUS_LIST.reduce((acc, status) => {
     acc[status] = 0;
@@ -386,9 +385,9 @@ export const getMetricsService = async (
   const channel = options.channel ?? "all";
 
   const now = new Date();
-  const startDate = new Date(now);
-  startDate.setDate(startDate.getDate() - (days - 1));
-  startDate.setHours(0, 0, 0, 0);
+  if (!Number.isInteger(days) || days < 1 || days > 90)
+    throw new Error("VALIDATION_ERROR: Invalid days");
+  const { from: startDate, dates } = range(days);
 
   const filter: Record<string, unknown> = {
     departmentId,
@@ -398,17 +397,21 @@ export const getMetricsService = async (
     filter.channel = channel;
   }
 
-  const notifications = await Notification.find(filter).lean();
+  const notifications = await Notification.find(filter)
+    .select("status createdAt sentAt providerId.deliveredAt")
+    .lean();
 
   // Initialize a bucket per day in the range, zeroed for every status.
   const buckets = new Map<string, DayBucket>();
 
   for (let i = 0; i < days; i++) {
-    const d = new Date(startDate);
-    d.setDate(d.getDate() + i);
-    const key = formatDayKey(d);
+    const key = dates[i];
     buckets.set(key, {
-      date: formatDayLabel(d),
+      date: new Date(key).toLocaleDateString("en-US", {
+        month: "short",
+        day: "2-digit",
+        timeZone: "UTC",
+      }),
       ...createEmptyStatusCounts(),
     });
   }
@@ -421,7 +424,7 @@ export const getMetricsService = async (
     // Both charts use one current delivery state per notification.
     const current = n.status;
     statusDistribution[current]++;
-    const day = buckets.get(formatDayKey(new Date(n.createdAt)));
+    const day = buckets.get(dayKey.format(new Date(n.createdAt)));
     if (day) day[current]++;
 
     // The delivery rate still measures outcomes among notifications sent.
@@ -444,10 +447,7 @@ export const getMetricsService = async (
     summary: {
       total: notifications.length,
       totalSent,
-      deliverabilityRate:
-        totalSent > 0
-          ? Number(((totalDelivered / totalSent) * 100).toFixed(2))
-          : 0,
+      deliverabilityRate: rate(totalDelivered, totalSent),
     },
     timeline,
   };
@@ -504,52 +504,40 @@ export async function processNotificationQueue() {
   // 2. Loop through each pending job
   for (const notification of pendingNotifications) {
     try {
-      // Cast the populated department to avoid 'any' type
-      const dept = notification.departmentId as unknown as {
-        name: string;
-        contactEmail: string;
-      };
-
+      const dept = await Department.findOne({
+        _id: notification.departmentId,
+        active: true,
+        allowedChannels: notification.channel,
+      });
+      if (!dept) {
+        notification.status = "failed";
+        notification.lastError = "Department or channel disabled";
+        await notification.save();
+        failCount++;
+        continue;
+      }
       // Safely build customFrom with a fallback if dept is missing
       const customFrom =
         dept && dept.name && dept.contactEmail
           ? `${dept.name} <${dept.contactEmail}>`
           : undefined;
 
-      for (const recipient of notification.recipients) {
-        const emailPayload: SendEmailPayload = {
-          from: customFrom,
-          to: [recipient.address],
-          subject: notification.renderedSubject || "No Subject",
-          html: notification.renderedBody,
-        };
-
-        const result = await processAndSendEmail(
-          notification._id,
-          emailPayload,
-        );
-
-        if (result.success) successCount++;
-      }
-
-      const recipientSuccessCount = 0;
-      const totalRecipients = notification.recipients.length;
-
-      // Decide ONE status for the whole notification based on recipient outcomes
-      if (recipientSuccessCount === totalRecipients) {
-        // All recipients got the email
+      const payload = notification.recipients.map((recipient) => ({
+        from: customFrom,
+        to: [recipient.address],
+        subject: notification.renderedSubject || "No Subject",
+        html: notification.renderedBody,
+      }));
+      const result = await processAndSendEmail(notification._id, payload);
+      if (result.success) {
         notification.status = "sent";
-        successCount++;
-      } else if (recipientSuccessCount > 0) {
-        // Some got it, some didn't — still counted as sent (partial delivery is ok)
-        notification.status = "sent";
+        notification.sentAt = new Date();
+        notification.providerId = result.providerIds;
         successCount++;
       } else {
-        // Nobody got it
         notification.status = "failed";
         failCount++;
       }
-
       await notification.save();
     } catch (error) {
       console.error(

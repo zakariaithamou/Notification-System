@@ -21,9 +21,12 @@ export interface IOtp {
 }
 export interface IDepartment extends Document {
   name: string;
+  apiKeyRevoked?: boolean;
   apiKeyHash: string;
   allowedChannels: ("email" | "sms" | "push" | "whatsapp")[];
   contactEmail: string;
+  sessionVersion: number;
+  updatedAt?: Date;
   passwordHash: string;
   passwordExpiresAt?: Date;
   active: boolean;
@@ -86,11 +89,14 @@ const DepartmentSchema: Schema<IDepartment> = new Schema(
       unique: true,
       trim: true,
     },
+    apiKeyRevoked: { type: Boolean, default: false },
     apiKeyHash: {
+      select: false,
       type: String,
       required: [true, "API Key Hash is required"],
       unique: true,
     },
+    sessionVersion: { type: Number, default: 0 },
     passwordHash: {
       type: String,
       required: [true, "Password is required"],
@@ -145,7 +151,7 @@ const DepartmentSchema: Schema<IDepartment> = new Schema(
   {
     timestamps: {
       createdAt: true,
-      updatedAt: false,
+      updatedAt: true,
     },
   },
 );

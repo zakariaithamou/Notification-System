@@ -11,14 +11,11 @@ export const verifyApiKey = async (apiKey: string) => {
     .update(apiKey)
     .digest("hex");
 
-  const departments = await Department.find({});
-
-  for (const dept of departments) {
-    // Compare the two SHA-256 hex strings directly
-    if (hashedIncomingKey === dept.apiKeyHash) {
-      return dept;
-    }
-  }
-
+  const department = await Department.findOne({
+    apiKeyRevoked: { $ne: true },
+    apiKeyHash: hashedIncomingKey,
+    active: true,
+  });
+  if (department) return department;
   throw new Error("UNAUTHORIZED: Invalid API key");
 };

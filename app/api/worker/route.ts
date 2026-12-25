@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { NextResponse } from "next/server";
 import { processNotificationQueue } from "@/services/notification.service";
 import dbConnect from "@/lib/dbConnect";
@@ -7,6 +8,11 @@ import { handleErrorResponse } from "@/utils/apiResponse";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  try {
+    await requireAdmin(req);
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     await dbConnect();
 

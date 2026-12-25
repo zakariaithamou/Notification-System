@@ -215,6 +215,7 @@ NotificationSchema.pre("validate", function (this: INotification) {
 });
 
 // Helpful compound index for retry-queue style queries.
+NotificationSchema.index({ createdAt: -1, _id: -1 });
 NotificationSchema.index({ status: 1, nextRetryAt: 1 });
 NotificationSchema.index({ status: 1, scheduledAt: 1 });
 NotificationSchema.index({ dispatchLeaseUntil: 1 }, { sparse: true });

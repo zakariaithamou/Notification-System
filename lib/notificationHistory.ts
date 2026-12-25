@@ -5,6 +5,7 @@ export const channels = {
   whatsapp: "WhatsApp",
 };
 export const statuses = {
+  scheduled: "bg-violet-50 text-violet-800",
   pending: "bg-amber-50 text-amber-800",
   sending: "bg-indigo-50 text-indigo-800",
   sent: "bg-blue-50 text-blue-800",

@@ -1,79 +1,121 @@
 "use client";
-
-import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { Building2, LogOut, BarChart3 } from "lucide-react";
+import { usePathname } from "next/navigation";
+import {
+  Database,
+  ExternalLink,
+  Network,
+  Send,
+  Home,
+  Building2,
+  History,
+  ChartNoAxesCombined,
+  Activity,
+  ScrollText,
+  LogOut,
+  Mail,
+} from "lucide-react";
+import { useState } from "react";
+const links = [
+  ["Overview", "/admin", Home],
+  ["Departments", "/admin/departments", Building2],
+  ["History", "/admin/history", History],
+  ["Metrics", "/admin/metrics", ChartNoAxesCombined],
+  ["System health", "/admin/health", Activity],
+  ["Department Activity", "/admin/audit", ScrollText],
+] as const;
 
-export default function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const router = useRouter();
-  const pathname = usePathname();
+const platforms = [
+  ["Resend", "https://resend.com/emails", Send],
+  ["MongoDB Atlas", "https://cloud.mongodb.com/", Database],
+  ["RabbitMQ", "http://localhost:15672/", Network],
+] as const;
 
-  const handleLogout = async () => {
+export default function Layout({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const [failed, setFailed] = useState(false);
+  if (path === "/admin/login") return children;
+  async function logout() {
     try {
-      await fetch("/api/admin/logout", { method: "POST" });
-    } catch (error) {
-      console.error("Logout error", error);
-    } finally {
-      router.push("/admin/login");
-    }
-  };
-
-  if (pathname === "/admin/login") {
-    return <>{children}</>;
+      const res = await fetch("/api/admin/logout", { method: "POST" });
+      if (res.ok) {
+        location.replace("/admin/login");
+        return;
+      }
+    } catch {}
+    setFailed(true);
   }
-
   return (
-    <div className="min-h-screen flex bg-gray-50">
-      {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-gray-200 flex flex-col">
-        <div className="h-16 flex items-center px-6 border-b border-gray-200">
-          <span className="text-lg font-bold text-gray-900">Admin Portal</span>
+    <div className="flex h-dvh bg-gray-100 text-slate-900">
+      <aside className="flex w-16 shrink-0 flex-col gap-6 overflow-y-auto border-r border-zinc-200 bg-[#fafafa] px-2 py-6 text-zinc-800 sm:w-64 sm:px-4">
+        <div className="flex items-center justify-center gap-3 px-3 text-zinc-900 sm:justify-start">
+          <Mail />
+          <div className="hidden sm:block">
+            <strong>System Notification</strong>
+            <p className="text-xs text-zinc-600">Administration</p>
+          </div>
         </div>
-
-        <nav className="flex-1 px-4 py-4 space-y-1">
-          <Link
-            href="/admin/departments"
-            className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-              pathname.includes("/admin/departments")
-                ? "bg-blue-50 text-blue-700"
-                : "text-gray-700 hover:bg-gray-100"
-            }`}
-          >
-            <Building2 className="w-5 h-5" />
-            Departments
-          </Link>
-
-          {/*  Metrics Link */}
-          <Link
-            href="/admin/metrics"
-            className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-              pathname.includes("/admin/metrics")
-                ? "bg-blue-50 text-blue-700"
-                : "text-gray-700 hover:bg-gray-100"
-            }`}
-          >
-            <BarChart3 className="w-5 h-5" />
-            Metrics
-          </Link>
+        <nav className="flex-1 space-y-1">
+          {links.map(([label, href, Icon]) => (
+            <Link
+              key={href}
+              href={href}
+              title={label}
+              aria-label={label}
+              aria-current={
+                path === href ||
+                (href != "/admin" && path.startsWith(href + "/"))
+                  ? "page"
+                  : undefined
+              }
+              className="flex items-center justify-center gap-3 rounded-lg p-3 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-zinc-600 aria-[current=page]:bg-[#eaeaeb] aria-[current=page]:text-zinc-950 sm:justify-start"
+            >
+              <Icon size={19} className="text-zinc-600" />
+              <span className="hidden sm:block">{label}</span>
+            </Link>
+          ))}
+          <div className="mt-5 space-y-1 border-t border-zinc-200 pt-4">
+            <h2 className="hidden px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-zinc-600 sm:block">
+              Platforms
+            </h2>
+            {platforms.map(([label, href, Icon]) => (
+              <a
+                key={href}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={label + " (opens in a new tab)"}
+                aria-label={label + " (opens in a new tab)"}
+                className="flex items-center justify-center gap-3 rounded-lg p-3 text-sm font-medium hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-zinc-600 sm:justify-start"
+              >
+                <Icon size={19} className="text-zinc-600" aria-hidden="true" />
+                <span className="hidden sm:block">{label}</span>
+                <ExternalLink
+                  size={14}
+                  aria-hidden="true"
+                  className="ml-auto hidden text-zinc-600 sm:block"
+                />
+              </a>
+            ))}
+          </div>
         </nav>
-
-        <div className="p-4 border-t border-gray-200">
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-3 px-3 py-2 w-full rounded-md text-sm font-medium text-red-600 hover:bg-red-50 transition-colors"
-          >
-            <LogOut className="w-5 h-5" />
-            Logout
-          </button>
-        </div>
+        {failed && (
+          <p role="alert" className="text-xs text-red-700">
+            Logout failed
+          </p>
+        )}
+        <button
+          onClick={logout}
+          aria-label="Log out"
+          className="flex items-center gap-3 rounded-lg p-3 text-sm hover:bg-zinc-100"
+        >
+          <LogOut size={19} className="text-zinc-600" />
+          <span className="hidden sm:block">Log out</span>
+        </button>
       </aside>
-
-      {/* Main content */}
-      <main className="flex-1 overflow-auto p-8">{children}</main>
+      <main className="min-w-0 flex-1 overflow-auto p-3 sm:p-6 lg:p-8">
+        <div className="mx-auto max-w-7xl space-y-6">{children}</div>
+      </main>
     </div>
   );
 }

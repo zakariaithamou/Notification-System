@@ -1,4 +1,5 @@
 "use client";
+import { secondaryButton } from "@/app/admin/buttons";
 
 import { useState } from "react";
 import {
@@ -12,6 +13,7 @@ import {
 } from "recharts";
 
 export type StatusKey =
+  | "scheduled"
   | "pending"
   | "sending"
   | "sent"
@@ -43,6 +45,7 @@ interface StatusConfig {
 
 // --- CONSTANTS ---
 export const STATUS_STYLES: Record<StatusKey, StatusConfig> = {
+  scheduled: { label: "Scheduled", color: "#7c3aed" },
   sent: { label: "Sent", color: "#374151" },
   delivered: { label: "Delivered", color: "#10b981" },
   opened: { label: "Opened", color: "#2563eb" },
@@ -120,12 +123,12 @@ export default function MetricsCard({
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm mb-8">
+    <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between mb-8 gap-4">
         {/* Title & Summary */}
         <div className="flex flex-col gap-4">
           <h2 className="text-xl font-bold text-gray-800">{title}</h2>
-          <div className="flex gap-12">
+          <div className="flex flex-wrap gap-4">
             <div>
               <p className="text-xs font-semibold tracking-wider text-gray-400 uppercase">
                 Total
@@ -139,7 +142,9 @@ export default function MetricsCard({
                 Deliverability
               </p>
               <p className="mt-2 text-3xl font-semibold text-blue-900 tracking-tight">
-                {dataset.summary.deliverabilityRate ?? 0}%
+                {dataset.summary.totalSent
+                  ? dataset.summary.deliverabilityRate + "%"
+                  : "—"}
               </p>
             </div>
           </div>
@@ -149,7 +154,7 @@ export default function MetricsCard({
         <div className="relative z-50">
           <button
             onClick={() => setIsFilterOpen(!isFilterOpen)}
-            className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50/50 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+            className={secondaryButton + " flex items-center gap-2"}
           >
             <span>
               {isAllSelected
@@ -175,7 +180,7 @@ export default function MetricsCard({
             <div className="absolute right-0 mt-2 w-56 rounded-xl border border-gray-200 bg-white shadow-lg py-1.5">
               <button
                 onClick={() => toggleEvent("all")}
-                className="flex w-full items-center justify-between px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                className="flex w-full items-center justify-between px-4 py-2.5 text-sm text-zinc-800 hover:bg-zinc-100 transition-colors"
               >
                 <div className="flex items-center gap-3">
                   <div className="h-2.5 w-2.5 rounded-full border-[2px] border-gray-600"></div>
@@ -207,7 +212,7 @@ export default function MetricsCard({
                   <button
                     key={status}
                     onClick={() => toggleEvent(status)}
-                    className="flex w-full items-center justify-between px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-sm text-zinc-800 hover:bg-zinc-100 transition-colors"
                   >
                     <div className="flex items-center gap-3">
                       <span

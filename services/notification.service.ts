@@ -334,6 +334,7 @@ export const getNotificationHistoryService = async (
             channel: 1,
             status: 1,
             createdAt: 1,
+            firstRecipient: { $arrayElemAt: ["$recipients.address", 0] },
             recipientCount: { $size: { $ifNull: ["$recipients", []] } },
           },
         },

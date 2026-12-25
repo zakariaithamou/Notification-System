@@ -24,6 +24,7 @@ export interface HistoryResult {
     renderedSubject?: string;
     channel: keyof typeof channels;
     status: keyof typeof statuses;
+    firstRecipient?: string;
     recipientCount: number;
     createdAt: string;
   }[];

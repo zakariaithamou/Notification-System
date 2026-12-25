@@ -1,3 +1,4 @@
+import Recipients from "@/app/dashboard/components/Recipients";
 import ScheduleActions from "./ScheduleActions";
 import { channels } from "@/lib/notificationHistory";
 import LocalTime from "./LocalTime";
@@ -64,18 +65,10 @@ export default async function ScheduledPage() {
                       <span className="text-slate-500 xl:sr-only">
                         Recipients
                       </span>
-                      <span className="truncate" title={item.firstRecipient}>
-                        {item.firstRecipient || "No recipient"}
-                      </span>
-                      {item.recipientCount > 1 && (
-                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
-                          +{item.recipientCount - 1}
-                          <span className="sr-only">
-                            {" "}
-                            additional recipients
-                          </span>
-                        </span>
-                      )}
+                      <Recipients
+                        first={item.firstRecipient}
+                        count={item.recipientCount}
+                      />
                     </span>
                     <span>
                       <span className="mr-2 text-slate-500 xl:sr-only">

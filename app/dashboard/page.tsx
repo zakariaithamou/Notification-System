@@ -1,3 +1,4 @@
+import Recipients from "@/app/dashboard/components/Recipients";
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
@@ -293,17 +294,24 @@ async function Recent({ id, ready }: Scope) {
           <Link
             href={"/dashboard/" + row._id}
             prefetch={false}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-sm hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_100px_110px_165px]"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-4 text-sm hover:bg-slate-50 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_85px_100px_155px]"
           >
             <span className="truncate font-medium text-blue-950">
               {row.renderedSubject?.trim() || "No subject"}
             </span>
-            <span className="row-start-2 text-slate-500 md:row-auto">
+            <span className="col-span-2 row-start-3 min-w-0 text-slate-600 xl:col-span-1 xl:row-auto">
+              <span className="sr-only">Recipients</span>
+              <Recipients
+                first={row.firstRecipient}
+                count={row.recipientCount}
+              />
+            </span>
+            <span className="row-start-2 text-slate-500 xl:row-auto">
               {channels[row.channel]}
             </span>
             <span
               className={
-                "justify-self-end rounded-full px-3 py-1 text-xs font-semibold capitalize md:justify-self-start " +
+                "justify-self-end rounded-full px-3 py-1 text-xs font-semibold capitalize xl:justify-self-start " +
                 statuses[row.status]
               }
             >

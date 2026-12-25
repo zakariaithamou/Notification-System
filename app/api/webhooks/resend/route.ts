@@ -1,3 +1,4 @@
+import { Resend } from "resend";
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/dbConnect";
 import Notification from "@/db/models/Notification";
@@ -8,18 +9,33 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    // 1. Parse the incoming JSON payload from Resend
-    const payload = await req.json();
-
-    // Resend wraps the event inside 'type' and the details inside 'data'
-    const { type, data } = payload;
-    const providerId = data.email_id;
-    console.log(`[Webhook Received] Event: ${type} | ID: ${providerId}`);
-
-    if (!providerId) {
-      console.warn("Webhook received without an email_id. Payload:", payload);
-      return NextResponse.json({ error: "Missing email_id" }, { status: 400 });
+    const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      return NextResponse.json(
+        { error: "Webhook not configured" },
+        { status: 503 },
+      );
     }
+    const raw = await req.text();
+    let event;
+    try {
+      event = await new Resend(process.env.RESEND_API_KEY).webhooks.verify({
+        payload: raw,
+        headers: {
+          id: req.headers.get("svix-id") ?? "",
+          timestamp: req.headers.get("svix-timestamp") ?? "",
+          signature: req.headers.get("svix-signature") ?? "",
+        },
+        webhookSecret,
+      });
+    } catch {
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+    }
+    const { type, data } = event;
+    if (!("email_id" in data) || !data.email_id) {
+      return NextResponse.json({ message: "Event ignored" });
+    }
+    const providerId = data.email_id;
 
     // 2. Map Resend's event string to your NotificationStatus enum
     let newStatus = "";
@@ -27,6 +43,7 @@ export async function POST(req: Request) {
       case "email.delivered":
         newStatus = "delivered";
         break;
+      case "email.failed":
       case "email.bounced":
         newStatus = "failed";
         break;
@@ -46,55 +63,60 @@ export async function POST(req: Request) {
     // 3. Update the database
     await dbConnect();
 
-    // Create an object to hold our updates
-    const now = new Date();
-
-    const updateFields: Record<string, unknown> = {
+    const occurredAt = new Date(event.created_at);
+    const field =
+      newStatus === "opened"
+        ? "openedAt"
+        : newStatus === "delivered"
+          ? "deliveredAt"
+          : "failedAt";
+    const fields: Record<string, unknown> = {
       "providerId.$.status": newStatus,
     };
-
-    if (newStatus === "delivered") {
-      updateFields["providerId.$.deliveredAt"] = now;
-    } else if (newStatus === "opened") {
-      updateFields["providerId.$.openedAt"] = now;
-    } else if (newStatus === "failed") {
-      updateFields["providerId.$.failedAt"] = now;
-
-      // console.log("BOUNCE TYPE:", data.bounce?.type);
-      //console.log("BOUNCE SUBTYPE:", data.bounce?.subType);
-      //console.log("BOUNCE MESSAGE:", data.bounce?.message);
-
-      const bounceInfo = getBounceInfo(data.bounce?.type, data.bounce?.subType);
-      console.log("BOUNCE INFO ACTIONS:", bounceInfo.actions);
-      updateFields["providerId.$.failedDetails"] = {
-        type: data.bounce?.type ?? "Unknown",
-        subType: data.bounce?.subType ?? "Unknown",
-        message: bounceInfo.message,
-        suggestedActions: bounceInfo.actions,
+    if (newStatus === "failed") {
+      const bounce = type === "email.bounced" ? data.bounce : undefined;
+      const info = getBounceInfo(bounce?.type, bounce?.subType);
+      fields["providerId.$.failedDetails"] = {
+        type: bounce?.type ?? type,
+        subType: bounce?.subType ?? "Unknown",
+        message: info.message,
+        suggestedActions: info.actions,
       };
-      console.log("UPDATE FIELDS:", JSON.stringify(updateFields));
     }
-
-    const updatedNotification = await Notification.findOneAndUpdate(
-      { "providerId.id": providerId }, // Find the document holding this specific ID
-      { $set: updateFields }, // Update ONLY that specific object in the array
+    // A delayed delivery receipt must not downgrade a recorded open or failure.
+    const allowed =
+      newStatus === "delivered"
+        ? ["sent", "delivered"]
+        : newStatus === "opened"
+          ? ["sent", "delivered", "opened"]
+          : null;
+    const timestamps = { ["providerId.$." + field]: occurredAt };
+    let updatedNotification = await Notification.findOneAndUpdate(
+      {
+        providerId: {
+          $elemMatch: {
+            id: providerId,
+            ...(allowed ? { status: { $in: allowed } } : {}),
+          },
+        },
+      },
+      { $set: fields, $min: timestamps, $inc: { __v: 1 } },
       { new: true },
     );
-
-    if (!updatedNotification) {
-      console.warn(
-        `Webhook: No notification found for providerId: ${providerId}`,
-      );
-      // Still return 200 so Resend knows we received the hook and doesn't retry
-      return NextResponse.json(
-        { message: "Notification not found" },
-        { status: 200 },
+    if (!updatedNotification && allowed) {
+      updatedNotification = await Notification.findOneAndUpdate(
+        { "providerId.id": providerId },
+        { $min: timestamps, $inc: { __v: 1 } },
+        { new: true },
       );
     }
-
-    console.log(
-      `Webhook Success: Updated ${providerId} to status: ${newStatus}`,
-    );
+    if (!updatedNotification) {
+      // The email worker can still be persisting the batch's provider IDs.
+      return NextResponse.json(
+        { error: "Notification not available yet" },
+        { status: 503 },
+      );
+    }
 
     type NotificationStatusValue = "sent" | "delivered" | "opened" | "failed";
 
@@ -147,9 +169,12 @@ export async function POST(req: Request) {
 
     // Update status atomically (avoids overwriting concurrent webhook updates)
     if (updatedNotification.status !== newParentStatus) {
-      await Notification.findByIdAndUpdate(updatedNotification._id, {
-        $set: { status: newParentStatus },
-      });
+      await Notification.updateOne(
+        { _id: updatedNotification._id, __v: updatedNotification.__v },
+        {
+          $set: { status: newParentStatus },
+        },
+      );
     }
 
     // 4. Always return a 200 OK so Resend considers the webhook delivered

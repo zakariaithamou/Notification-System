@@ -1,4 +1,5 @@
 "use client";
+import Recipients from "@/app/dashboard/components/Recipients";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, useRef } from "react";
@@ -240,8 +241,11 @@ function History() {
                         </Link>
                       </td>
                       <td className="px-5">{channels[item.channel]}</td>
-                      <td className="px-5 tabular-nums">
-                        {item.recipientCount}
+                      <td className="min-w-52 max-w-72 px-5 py-3">
+                        <Recipients
+                          first={item.firstRecipient}
+                          count={item.recipientCount}
+                        />
                       </td>
                       <td className="px-5">
                         <span

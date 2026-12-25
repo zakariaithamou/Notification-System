@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import Notification from "@/db/models/Notification";
+import Notification, { type INotification } from "@/db/models/Notification";
 import Department from "@/db/models/Department";
 import Template from "@/db/models/Template";
 
@@ -59,9 +59,23 @@ export async function getWeeklySummary(id: string) {
 }
 
 export const getRecentNotifications = (departmentId: string) =>
-  Notification.find({ departmentId })
-    .sort({ createdAt: -1, _id: -1 })
-    .limit(5)
-    .select("renderedSubject channel status createdAt")
-    .lean()
-    .exec();
+  Notification.aggregate<
+    Pick<
+      INotification,
+      "_id" | "renderedSubject" | "channel" | "status" | "createdAt"
+    > & { firstRecipient?: string; recipientCount: number }
+  >([
+    { $match: { departmentId: new Types.ObjectId(departmentId) } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $limit: 5 },
+    {
+      $project: {
+        renderedSubject: 1,
+        channel: 1,
+        status: 1,
+        createdAt: 1,
+        firstRecipient: { $arrayElemAt: ["$recipients.address", 0] },
+        recipientCount: { $size: { $ifNull: ["$recipients", []] } },
+      },
+    },
+  ]).exec();

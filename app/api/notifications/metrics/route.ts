@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    //Authenticate via Session Cookie
     const session = await getSession();
     if (!session) {
       return NextResponse.json(

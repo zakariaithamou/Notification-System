@@ -1,5 +1,9 @@
 import mongoose from "mongoose";
-import Notification from "@/db/models/Notification";
+import { z } from "zod";
+import { pageSize } from "@/lib/notificationHistory";
+import Notification, {
+  type NotificationChannel,
+} from "@/db/models/Notification";
 import Department from "@/db/models/Department";
 import Template from "@/db/models/Template";
 import { emailService, SendEmailPayload } from "./emailService";
@@ -14,9 +18,59 @@ export interface CreateNotificationInput {
   variables?: Record<string, unknown>;
   renderedSubject?: string;
   renderedBody: string;
+  scheduledAt?: string | Date | null;
   departmentName?: string; // NEW
   departmentEmail?: string;
 }
+
+const scheduleInput = z.union([
+  z.date(),
+  z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+]);
+
+function futureDate(value: unknown) {
+  const parsed = scheduleInput.safeParse(value);
+  if (!parsed.success || !Number.isFinite(parsed.data.getTime())) {
+    throw new Error(
+      "VALIDATION_ERROR: Use a valid ISO date and time with a timezone.",
+    );
+  }
+  if (parsed.data.getTime() <= Date.now()) {
+    throw new Error("VALIDATION_ERROR: Schedule must be in the future.");
+  }
+  return parsed.data;
+}
+
+export const updateScheduledNotification = async (
+  departmentId: string,
+  id: string,
+  previous: string,
+  action: "cancel" | "reschedule",
+  next?: string,
+) => {
+  const original = scheduleInput.safeParse(previous);
+  if (
+    !mongoose.isObjectIdOrHexString(id) ||
+    !mongoose.isObjectIdOrHexString(departmentId) ||
+    !original.success
+  ) {
+    throw new Error("VALIDATION_ERROR: Invalid notification or schedule.");
+  }
+  if (action !== "cancel" && action !== "reschedule") {
+    throw new Error("VALIDATION_ERROR: Invalid action.");
+  }
+  const changes =
+    action === "cancel"
+      ? { status: "cancelled" as const }
+      : { scheduledAt: futureDate(next) };
+  // Match the displayed time so stale pages cannot overwrite a newer schedule.
+  const result = await Notification.updateOne(
+    { _id: id, departmentId, status: "scheduled", scheduledAt: original.data },
+    { $set: changes },
+    { runValidators: true },
+  );
+  return result.matchedCount === 1;
+};
 
 export const createNotificationService = async (
   data: CreateNotificationInput,
@@ -60,6 +114,16 @@ export const createNotificationService = async (
     throw new Error("VALIDATION_ERROR: Rendered body is required.");
   }
 
+  let scheduledAt: Date | null = null;
+  if (data.scheduledAt != null) {
+    if (channel !== "email") {
+      throw new Error(
+        "VALIDATION_ERROR: Scheduling currently supports email only.",
+      );
+    }
+    scheduledAt = futureDate(data.scheduledAt);
+  }
+
   // Verify referenced documents
   const existingDept = await Department.findById(departmentId);
   if (!existingDept) {
@@ -82,13 +146,17 @@ export const createNotificationService = async (
     variables: variables || {},
     renderedSubject: renderedSubject ? renderedSubject.trim() : undefined,
     renderedBody: renderedBody.trim(),
-    status: "pending",
+    status: scheduledAt ? "scheduled" : "pending",
+    scheduledAt,
     attempts: 0,
     maxAttempts: 3,
   });
+
+  // The scheduler will publish this notification when it becomes due.
+  if (scheduledAt) return newNotification;
+
   const customSender = `${existingDept.name} <${existingDept.contactEmail}>`;
 
-  // NEW: Push the ID AND the custom sender to RabbitMQ immediately after saving to MongoDB
   try {
     await publishToQueue({
       notificationId: newNotification._id.toString(),
@@ -190,12 +258,98 @@ export async function processAndSendEmail(
   return { success: false, error: emailResult.error };
 }
 
+export const getScheduledNotifications = async (departmentId: string) => {
+  if (!mongoose.Types.ObjectId.isValid(departmentId)) {
+    throw new Error("VALIDATION_ERROR: Invalid department ID format.");
+  }
+  return Notification.aggregate<{
+    _id: mongoose.Types.ObjectId;
+    renderedSubject?: string;
+    firstRecipient?: string;
+    recipientCount: number;
+    createdAt: Date;
+    channel: NotificationChannel;
+    scheduledAt: Date;
+  }>([
+    {
+      $match: {
+        departmentId: new mongoose.Types.ObjectId(departmentId),
+        status: "scheduled",
+        scheduledAt: { $type: "date" },
+      },
+    },
+    { $sort: { scheduledAt: 1, _id: 1 } },
+    {
+      $project: {
+        renderedSubject: 1,
+        firstRecipient: { $arrayElemAt: ["$recipients.address", 0] },
+        recipientCount: { $size: { $ifNull: ["$recipients", []] } },
+        createdAt: 1,
+        channel: 1,
+        scheduledAt: 1,
+      },
+    },
+  ]);
+};
+
+interface HistoryOptions {
+  q: string;
+  channel: string | null;
+  status: string | null;
+  days: number;
+  page: number;
+}
+
+export const getNotificationHistoryService = async (
+  departmentId: string,
+  { q, channel, status, days, page: requestedPage }: HistoryOptions,
+) => {
+  const filter: Record<string, unknown> = {
+    departmentId: new mongoose.Types.ObjectId(departmentId),
+  };
+  if (channel) filter.channel = channel;
+  if (status) filter.status = status;
+  if (days) filter.createdAt = { $gte: new Date(Date.now() - days * 86400000) };
+  if (q) {
+    const search = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    filter.$or = [
+      { renderedSubject: search },
+      { "recipients.address": search },
+    ];
+  }
+  const total = await Notification.countDocuments(filter);
+  const page = Math.min(
+    requestedPage,
+    Math.max(1, Math.ceil(total / pageSize)),
+  );
+  const items = total
+    ? await Notification.aggregate([
+        { $match: filter },
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: (page - 1) * pageSize },
+        { $limit: pageSize },
+        {
+          $project: {
+            renderedSubject: 1,
+            channel: 1,
+            status: 1,
+            createdAt: 1,
+            firstRecipient: { $arrayElemAt: ["$recipients.address", 0] },
+            recipientCount: { $size: { $ifNull: ["$recipients", []] } },
+          },
+        },
+      ])
+    : [];
+  return { total, page, items };
+};
+
 interface MetricsOptions {
   days?: number;
   channel?: "all" | "email" | "sms" | "push" | "whatsapp";
 }
 
 const STATUS_LIST = [
+  "scheduled",
   "pending",
   "sending",
   "sent",
@@ -209,7 +363,8 @@ const STATUS_LIST = [
 type StatusCounts = Record<(typeof STATUS_LIST)[number], number>;
 type DayBucket = { date: string } & StatusCounts;
 
-const formatDayKey = (d: Date) => [d.getFullYear(), d.getMonth(), d.getDate()].join("-");
+const formatDayKey = (d: Date) =>
+  [d.getFullYear(), d.getMonth(), d.getDate()].join("-");
 const formatDayLabel = (d: Date) =>
   d.toLocaleDateString("en-US", { month: "short", day: "2-digit" }); // "Aug 01"
 
@@ -331,6 +486,7 @@ export async function processNotificationQueue() {
 
   // 1. Find up to 20 pending notifications (batching prevents memory overload)
   const pendingNotifications = await Notification.find({
+    scheduledAt: null, // Scheduled deliveries belong exclusively to the queue worker.
     status: "pending",
   }).limit(100);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Recipients from "@/app/dashboard/components/Recipients";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { use } from "react";
@@ -189,12 +190,10 @@ export default function NotificationDetailsPage({
                 Recipients
               </dt>
               <dd className="mt-1 text-base text-gray-900 sm:mt-0 sm:col-span-2 wrap-break-word">
-                {notification.recipients[0]?.address}
-                {notification.recipients.length > 1 && (
-                  <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700">
-                    +{notification.recipients.length - 1}
-                  </span>
-                )}
+                <Recipients
+                  first={notification.recipients[0]?.address}
+                  count={notification.recipients.length}
+                />
               </dd>
             </div>
           </dl>

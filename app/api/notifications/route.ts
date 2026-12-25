@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     let departmentName = "";
     let departmentEmail = "";
 
-    // Check for a Human Session (Cookie) FIRST
+  
     const session = await getSession();
 
     if (session) {
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       departmentName = dept.name;
       departmentEmail = dept.contactEmail;
     } else {
-      // --- Other backends: Authenticated via x-api-key ---
+     
       const apiKey = req.headers.get("x-api-key");
 
       if (!apiKey) {
@@ -49,10 +49,10 @@ export async function POST(req: NextRequest) {
       departmentEmail = department.contactEmail;
     }
 
-    // Parse the body
+    
     const body = await req.json();
 
-    // Call the service for both
+ 
     const newNotification = await createNotificationService({
       ...body,
       departmentId,
@@ -63,7 +63,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: "Notification request queued successfully.",
+        message:
+          newNotification.status === "scheduled"
+            ? "Notification scheduled successfully."
+            : "Notification queued successfully.",
         data: newNotification,
       },
       { status: 201 },

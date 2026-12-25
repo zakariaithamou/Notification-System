@@ -8,6 +8,7 @@ import {
   FileText,
   ChartNoAxesCombined,
   LogOut,
+  Send,
 } from "lucide-react";
 
 export default function DashboardLayout({
@@ -60,6 +61,18 @@ export default function DashboardLayout({
             System Notification
           </span>
         </div>
+        <Link
+          href="/dashboard/notifications"
+          aria-label="Send notification"
+          title="Send notification"
+          aria-current={
+            pathname === "/dashboard/notifications" ? "page" : undefined
+          }
+          className="mx-2 mt-5 flex items-center justify-center gap-2 rounded-lg bg-white py-3 font-semibold text-blue-900 transition-colors hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300 aria-[current=page]:bg-blue-100 sm:mx-4"
+        >
+          <Send size={18} aria-hidden="true" />
+          <span className="hidden sm:inline">Send notification</span>
+        </Link>
         <nav className="flex-1 px-2 sm:px-4 space-y-2 mt-4">
           {navLinks.map((link) => {
             const isActive = pathname === link.href;

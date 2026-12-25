@@ -12,7 +12,7 @@ export async function createSession(departmentId: string) {
 
   (await cookies()).set(COOKIE_NAME, token, {
     httpOnly: true,
-    secure: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
     path: "/",
     maxAge: 60 * 60 * 24 * 7,

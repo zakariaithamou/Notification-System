@@ -13,10 +13,13 @@ export function middleware(req: NextRequest) {
   }
 
   if (pathname === "/api/departments") {
+    const adminSession = req.cookies.get("admin_session")?.value;
     const apiKey = req.headers.get("x-api-key");
     const adminKey = process.env.ADMIN_API_KEY;
 
-    if (!apiKey || apiKey !== adminKey) {
+    const hasValidSession = Boolean(adminSession);
+    const hasValidApiKey = Boolean(apiKey && adminKey && apiKey === adminKey);
+    if (!hasValidSession && !hasValidApiKey) {
       return NextResponse.json(
         { success: false, error: "FORBIDDEN: Invalid or missing Admin Key" },
         { status: 403 },

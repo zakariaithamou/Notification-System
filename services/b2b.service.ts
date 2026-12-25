@@ -104,7 +104,7 @@ export async function processB2BDispatch(
       /\{\{(\w+)\}\}/g,
       (match, key) => {
         const studentData = student as Record<string, unknown>;
-        return studentData[key] ? String(studentData[key]) : match;
+       nn return studentData[key] ? String(studentData[key]) : match;
       },
     );
 

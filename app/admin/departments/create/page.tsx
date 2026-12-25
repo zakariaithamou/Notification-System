@@ -105,13 +105,11 @@ export default function CreateDepartmentPage() {
     }
 
     try {
-      const adminToken = localStorage.getItem("admin_token");
-
       const res = await fetch("/api/departments", {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": adminToken || "",
         },
         // Added programType and filieres to the payload
         body: JSON.stringify({

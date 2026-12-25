@@ -209,7 +209,7 @@ const STATUS_LIST = [
 type StatusCounts = Record<(typeof STATUS_LIST)[number], number>;
 type DayBucket = { date: string } & StatusCounts;
 
-const formatDayKey = (d: Date) => d.toISOString().split("T")[0]; // YYYY-MM-DD
+const formatDayKey = (d: Date) => [d.getFullYear(), d.getMonth(), d.getDate()].join("-");
 const formatDayLabel = (d: Date) =>
   d.toLocaleDateString("en-US", { month: "short", day: "2-digit" }); // "Aug 01"
 
@@ -237,7 +237,7 @@ export const getMetricsService = async (
 
   const filter: Record<string, unknown> = {
     departmentId,
-    createdAt: { $gte: startDate },
+    createdAt: { $gte: startDate, $lte: now },
   };
   if (channel !== "all") {
     filter.channel = channel;
@@ -258,63 +258,34 @@ export const getMetricsService = async (
     });
   }
 
-  const bumpBucket = (
-    date: Date | undefined,
-    status: (typeof STATUS_LIST)[number],
-  ) => {
-    if (!date) return;
-    const key = formatDayKey(date);
-    const bucket = buckets.get(key);
-    if (bucket) {
-      bucket[status] = bucket[status] + 1;
-    }
-  };
+  const statusDistribution = createEmptyStatusCounts();
   let totalSent = 0;
   let totalDelivered = 0;
 
   for (const n of notifications) {
-    // Event-based lines
-    const sentDate = n.sentAt ? new Date(n.sentAt) : undefined;
+    // Both charts use one current delivery state per notification.
+    const current = n.status;
+    statusDistribution[current]++;
+    const day = buckets.get(formatDayKey(new Date(n.createdAt)));
+    if (day) day[current]++;
 
-    if (sentDate) {
-      bumpBucket(sentDate, "sent");
-      totalSent += 1;
-    }
-    const providerRecords = Array.isArray(n.providerId) ? n.providerId : [];
-
-    const deliveredEntry = providerRecords.find((p) => p.deliveredAt);
-    if (deliveredEntry?.deliveredAt) {
-      bumpBucket(new Date(deliveredEntry.deliveredAt), "delivered");
-      totalDelivered += 1;
-    } else if (n.status === "delivered" && sentDate) {
-      bumpBucket(sentDate, "delivered");
-      totalDelivered += 1;
-    }
-
-    const openedEntry = providerRecords.find((p) => p.openedAt);
-    if (openedEntry?.openedAt) {
-      bumpBucket(new Date(openedEntry.openedAt), "opened");
-    }
-
-    const failedEntry = providerRecords.find((p) => p.failedAt);
-    if (failedEntry?.failedAt) {
-      bumpBucket(new Date(failedEntry.failedAt), "failed");
-    } else if (n.status === "failed") {
-      bumpBucket(new Date(n.updatedAt ?? n.createdAt), "failed");
-    }
-
-    // Snapshot-based lines: no history, just "currently in this state".
-    if (["pending", "sending", "retrying", "cancelled"].includes(n.status)) {
-      bumpBucket(
-        new Date(n.createdAt),
-        n.status as (typeof STATUS_LIST)[number],
-      );
+    // The delivery rate still measures outcomes among notifications sent.
+    if (n.sentAt) {
+      totalSent++;
+      if (
+        current === "delivered" ||
+        current === "opened" ||
+        n.providerId?.some((p) => p.deliveredAt)
+      ) {
+        totalDelivered++;
+      }
     }
   }
 
   const timeline = Array.from(buckets.values());
 
   return {
+    statusDistribution,
     summary: {
       total: notifications.length,
       totalSent,
